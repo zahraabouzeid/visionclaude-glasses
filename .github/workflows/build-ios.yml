@@ -1,0 +1,67 @@
+name: Build iOS app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "ClaudeVision/ios/**"
+      - ".github/workflows/build-ios.yml"
+  pull_request:
+    paths:
+      - "ClaudeVision/ios/**"
+      - ".github/workflows/build-ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ClaudeVision/ios
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Write signing config
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::error::The APPLE_TEAM_ID secret is missing"
+            exit 1
+          fi
+          {
+            echo "DEVELOPMENT_TEAM = $APPLE_TEAM_ID"
+            echo "PRODUCT_BUNDLE_IDENTIFIER = com.zahraabouzeid.visionclaude"
+          } > Config/Local.xcconfig
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build without signing
+        run: |
+          xcodebuild build \
+            -project ClaudeVision.xcodeproj \
+            -scheme ClaudeVision \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/ClaudeVision.app Payload/
+          zip -qry VisionClaude.ipa Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: VisionClaude
+          path: ClaudeVision/ios/VisionClaude.ipa
+          if-no-files-found: error
+          retention-days: 30
